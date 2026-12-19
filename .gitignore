@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+data/
+*.csv
+*.lock
+
+# Docs output
+docs/api/
+crypto-radar-state.json
+*.log
+*.tar.gz
+*.skill.md
+CRYPTO-ENTERPRISE-AUDIT.md

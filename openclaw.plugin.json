@@ -1,0 +1,46 @@
+{
+  "id": "crypto-radar",
+  "name": "Crypto Radar",
+  "description": "Multi-chain crypto market intelligence — track tokens, technical indicators, signals, news, and on-chain metrics",
+  "version": "1.4.0",
+  "contracts": {
+    "tools": [
+      "crypto_radar_scan",
+      "crypto_radar_signals",
+      "crypto_radar_news",
+      "crypto_radar_tokens",
+      "crypto_radar_chart",
+      "crypto_radar_daemon",
+      "crypto_radar_onchain",
+      "crypto_radar_ws"
+    ]
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "dataDir": {
+        "type": "string",
+        "description": "Data directory for logs and state"
+      },
+      "daemonPort": {
+        "type": "number",
+        "description": "Port for the warm daemon",
+        "default": 9877
+      },
+      "cacheTtlMs": {
+        "type": "number",
+        "description": "Cache TTL in milliseconds",
+        "default": 300000
+      },
+      "maxRetries": {
+        "type": "number",
+        "description": "Max API retries",
+        "default": 2
+      }
+    }
+  }
+}

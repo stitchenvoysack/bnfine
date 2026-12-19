@@ -1,0 +1,581 @@
+# 🛰️ OpenClaw Crypto Radar — SPEC
+
+> **Project:** OpenClaw Plugin — Multi-chain crypto market radar  
+> **Status:** v1.3.0 · Stable  
+> **Versioning:** [SemVer](https://semver.org/) — all changes tracked in this spec
+
+---
+
+## 1. Vision
+
+A professional-grade OpenClaw plugin for crypto market intelligence. Runs as a compiled TypeScript CLI wrapped in a OpenClaw Python plugin, giving the agent real-time market data, technical analysis, news signals, and composite trading signals for 30+ tokens across multiple chains.
+
+**Goal:** Be a top-listed plugin on the [OpenClaw Plugin Marketplace](https://openclaw.ai/) — the go-to crypto tool for OpenClaw users.
+
+### Core Design Tenets
+
+1. **Agent-first** — Tools return structured JSON that OpenClaw can reason about and incorporate into responses
+2. **Multi-chain** — Solana, Polygon, BNB, and broad-market (BTC, ETH, XRP, DOGE, ADA)
+3. **Production data** — Real Binance spot prices, real RSS news feeds, real technical indicators
+4. **Extensible** — Plugin can be extended with new chains, tokens, data sources, and visualizations without breaking existing tools
+5. **Self-documenting** — Every tool has complete schema descriptions; the agent never has to guess parameters
+
+---
+
+## 2. Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                   OpenClaw                               │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │              Plugin: crypto-radar                     │   │
+│  │  ┌──────────┐  ┌──────────┐  ┌────────────┐         │   │
+│  │  │scan tool │  │signals   │  │news tool   │ ...      │   │
+│  │  │          │  │tool      │  │            │           │   │
+│  │  └────┬─────┘  └────┬─────┘  └─────┬──────┘         │   │
+│  │       │             │              │                 │   │
+│  │  ┌────▼─────────────▼──────────────▼──────────────┐  │   │
+│  │  │        plugin/__init__.py (Python bridge)       │  │   │
+│  │  │        spawns node subprocess                   │  │   │
+│  │  └────────────────┬────────────────────────────────┘  │   │
+│  └───────────────────┼──────────────────────────────────┘   │
+└──────────────────────┼──────────────────────────────────────┘
+                       │
+              ┌────────▼────────────────────────┐
+              │    dist/cli.js                   │
+              │    (Compiled TS, 24 files)       │
+              │                                  │
+              │  src/                            │
+              │  ├── cli.ts        (Entry point)  │
+              │  ├── index.ts      (Public API)   │
+              │  ├── types.ts      (Type defs)    │
+              │  ├── tokens.ts     (Token registry)│
+              │  ├── binance.ts    (Binance API)   │
+              │  ├── indicators.ts (RSI, MACD, BB) │
+              │  ├── news.ts       (RSS matcher)   │
+              │  ├── signals.ts    (Scoring)       │
+              │  ├── radar.ts      (Main engine)   │
+              │  ├── output.ts     (Formatters)    │
+              │  ├── coingecko.ts  (Alt data src)  │
+              │  ├── xlsx-export.ts(Excel export)  │
+              │  ├── core/         (Config, cache, │
+              │  │                  errors, logger,│
+              │  │                  rate-limiter)  │
+              │  ├── analysis/     (Strategy eng.  │
+              │  │                  momentum, mr,  │
+              │  │                  trend-follow)  │
+              │  ├── io/           (Charts: ASCII  │
+              │  │                  + SVG)          │
+              │  └── monitor/      (Health checks) │
+              └────────────────────────────────────┘
+```
+
+### 2.1 Plugin Loading Flow
+
+1. OpenClaw starts → discovers `~/.openclaw/plugins/crypto-radar/plugin.yaml`
+2. Plugin loader reads `kind: backend` → imports `plugin/__init__.py`
+3. Calls `register(ctx)` → registers 4 tools into `crypto` toolset
+4. Each tool's `check_fn` verifies `dist/cli.js` exists + node is available
+5. On tool call → Python handler spawns `node dist/cli.js <command>` → returns JSON
+
+---
+
+## 3. Token Coverage
+
+### 3.1 Current (v1.3.0) — 39+ tokens
+
+| Chain | Tokens |
+|-------|--------|
+| **Solana** (14) | SOL, JUP, JTO, RAY, PYTH, BONK, KMNO, PUMP, RENDER, ORCA, FIDA, WIF, BOME, AUDIO |
+| **Polygon/DeFi** (13) | POL, SUSHI, UNI, AAVE, CRV, LINK, QUICK, BAL, LDO, BAT, COMP, ZRO, GRT |
+| **Multi** (6) | BTC, ETH, BNB, XRP, DOGE, ADA |
+| **Cosmos/New L1s** (7) | SUI, APT, SEI, TIA, INJ, RUNE, ATOM |
+
+### 3.2 Expansion Plan
+
+| Phase | Additions | Priority |
+|-------|-----------|----------|
+| v1.2 | SUI, APT, SEI, TIA (new L1s) | ✅ |
+| v1.2 | INJ, RUNE, ATOM (cross-chain) | ✅ |
+| v1.3 | Top 50 by volume (dynamic detection) | ✅ |
+| v2.0 | User-configurable token list (config file) | ✅ |
+| v2.0 | Strategy config overrides | ✅ |
+
+---
+
+## 4. Features
+
+### 4.1 Implemented (v1.3.0)
+
+| Feature | Status | Details | Version |
+|---------|--------|---------|---------|
+| Binance 24hr ticker | ✅ | All USDT pairs, timeout + retry + 429 backoff | v1.0 |
+| Token enrichment | ✅ | Spread, VWAP distance, range position, book imbalance | v1.0 |
+| Momentum scoring | ✅ | Price change + volume + spread + book imbalance | v1.0 |
+| Technical indicators | ✅ | RSI, MFI, MACD, Bollinger Bands, ATR, volume trend, EMA50, OBV | v1.0 |
+| News fetching | ✅ | 9 RSS feeds, headline/body matching, relevance scoring, poison filtering, dedup | v1.0 |
+| Signal generation | ✅ | Composite score: 40% momentum + 40% technical + 20% news, alerts | v1.0 |
+| CSV logging | ✅ | Append-only, header-on-first-write | v1.0 |
+| CLI | ✅ | `scan`, `signals`, `news`, `tokens`, `chart`, `health`, `configure`, `strategies`, `daemon` | v1.0 |
+| OpenClaw plugin | ✅ | 8 tools, JSON output, `check_fn` gating | v1.0 |
+| Multi-chain | ✅ | Solana + Polygon + broad-market + Cosmos/L1s separation | v1.0 |
+| Output formats | ✅ | Terminal table, CSV, JSON, Markdown, XLSX (Excel/Sheets) | v1.0 |
+| **CoinGecko data source** | ✅ | Free API wired into scan pipeline via `--alt-source` flag, fallback for missing tokens | v1.1 |
+| **XLSX export** | ✅ | Excel/Google Sheets native export via exceljs, `--format xlsx` | v1.1 |
+| **CI pipeline** | ✅ | GitHub Actions builds on Node 20 & 22, runs tests, verifies dist | v1.1 |
+| **Terminal sparkline charts** | ✅ | ASCII price charts via asciichart, configurable lookback/period | v1.0 |
+| **SVG chart generation** | ✅ | Self-contained SVG price charts, multi-panel with RSI | v1.0 |
+| **3-strategy signal engine** | ✅ | Momentum, Mean Reversion, Trend Following — weighted confidence voting | v1.0 |
+| **Strategy aggregation** | ✅ | Weighted vote engine, per-strategy reasons, composite confidence 0–100% | v1.0 |
+| **Health monitoring** | ✅ | Binance API, data directory, system resource checks, uptime tracking | v1.0 |
+| **Configuration system** | ✅ | JSON config file + `RADAR__*` env vars, typed defaults | v1.0 |
+| **Typed error classes** | ✅ | CryptoRadarError, NetworkError, RateLimitError, DataError, ConfigError | v1.0 |
+| **Structured logging** | ✅ | Pino-style JSON logs to stderr, levels (trace–fatal), child loggers | v1.0 |
+| **In-memory cache** | ✅ | TTL-based, memoize support, stats tracking, automatic expiry | v1.0 |
+| **Rate limiter** | ✅ | Token-bucket algorithm, configurable max/window | v1.0 |
+| **Multi-timeframe analysis** | ✅ | 15m, 1h, 4h, 1d klines + strategy eval per timeframe | v1.2 |
+| **Cross-timeframe aggregation** | ✅ | Weighted vote (15m=0.10, 1h=0.25, 4h=0.30, 1d=0.35) | v1.2 |
+| **Circuit breaker** | ✅ | CLOSED/OPEN/HALF-OPEN, failure threshold, cached-fallback | v1.2 |
+| **Parallel kline fetching** | ✅ | Batches of 5, ~60% scan time reduction for 30+ tokens | v1.2 |
+| **Parallel news feeds** | ✅ | Concurrency-4, news in ~2s instead of ~12s | v1.2 |
+| **Atomic file writes** | ✅ | `.tmp` → `fs.renameSync()`, no partial-write data loss | v1.2 |
+| **Log rotation** | ✅ | 10MB rotate, gzip, keep 5 archives | v1.2 |
+| **OBV indicator** | ✅ | On-Balance Volume computed from klines | v1.2 |
+| **Stochastic Oscillator** | ✅ | %K/%D with 14/3/3 period defaults | v1.3 |
+| **Ichimoku Cloud** | ✅ | Conversion/base line, span A/B, lagging span | v1.3 |
+| **Williams %R** | ✅ | 14-period Williams %R (-100 to 0) | v1.3 |
+| **Chaikin Money Flow** | ✅ | 20-period CMF from high/low/close/volume | v1.3 |
+| **True Strength Index** | ✅ | 25/13 double-smoothed TSI | v1.3 |
+| **DeFiLlama on-chain metrics** | ✅ | Protocol TVL, chain TVL, fees (1d/7d/30d), on-chain prices | v1.3 |
+| **On-chain signal boost** | ✅ | 0–15% confidence boost based on protocol TVL strength | v1.3 |
+| **Dynamic top-50 scan** | ✅ | `--dynamic [count]` auto-discovers top N by volume | v1.3 |
+| **Strategy weight overrides** | ✅ | `radar.config.json` + `RADAR__*` env overrides | v1.3 |
+| **ESLint + Prettier** | ✅ | Flat config, strict TS rules, auto-fix | v1.3 |
+| **SVG chart overhaul** | ✅ | CSS-in-style, gradients, viewBox, tooltips, crosshairs, a11y | v1.3 |
+| **Daemon mode** | ✅ | Warm HTTP daemon for sub-50ms tool calls | v1.3 |
+| **Auto-dynamic scan** | ✅ | Scan defaults to top-30 tokens by volume when no filter given | v1.3 |
+| **Backtesting engine** | ✅ | Signal accuracy backtesting with weight optimization | v1.3 |
+| **Candlestick pattern recognition** | ✅ | 16 patterns: doji, hammer, engulfing, morning/evening star, etc. | v1.3 |
+| **Chart comparison overlay** | ✅ | Multi-token SVG comparison chart with normalized returns | v1.3 |
+| **Correlation engine** | ✅ | N×N Pearson correlation matrix between tracked tokens | v1.3 |
+| **Data retention policy** | ✅ | Configurable log pruning by age + SHA-256 file checksums | v1.3 |
+| **Discord/Telegram webhooks** | ✅ | Price alert notifications via Discord webhook or Telegram bot | v1.3 |
+| **Fuzz testing suite** | ✅ | 130 edge-case tests for all indicators (NaN, Infinity, empty) | v1.3 |
+| **HTML/PDF report** | ✅ | Self-contained dark-theme HTML report generator | v1.3 |
+| **Market regime detection** | ✅ | Trending/Ranging/Volatile/Quiet classification via ADX+BB+ATR | v1.3 |
+| **npm publication** | ✅ | `openclaw-crypto-radar@1.3.0` on npm registry | v1.3 |
+| **Support/Resistance detection** | ✅ | Pivot points, cluster detection, volume confirmation, psych levels | v1.3 |
+| **Token search CLI** | ✅ | `search` command finds tokens by symbol/name/chain | v1.3 |
+| **Volume Profile analysis** | ✅ | Market Profile: POC, HVN/LVN, value area, SVG histogram | v1.3 |
+| **Webhook notifications** | ✅ | Discord + Telegram alert delivery | v1.3 |
+
+### 4.2 Planned (Roadmap)
+
+| Feature | Status | Details | Target |
+|---------|--------|---------|--------|
+| Multi-timeframe analysis | ✅ | 15m, 1h, 4h, 1d klines + strategy eval per timeframe | v1.2 ✅ |
+| On-chain metrics | ✅ | TVL, volume, fees via DeFiLlama | v1.3 ✅ |
+| Dynamic volume token discovery | ✅ | `--dynamic [count]` top-N by 24h volume | v1.3 ✅ |
+| User-config token list | ✅ | `radar.config.json` per user | v1.2 ✅ |
+| Strategy config overrides | ✅ | Adjust weights/params via config file + env vars | v1.3 ✅ |
+| OpenClaw chart tool | ✅ | SVG charts delivered as agent visual responses | v1.1 ✅ |
+| Daemon tool | ✅ | Warm daemon for sub-50ms tool calls | v1.3 ✅ |
+| WebSocket live prices | 🔜 | Binance WS for real-time updates | v2.0 |
+| Portfolio tracking | 🔜 | User-defined holdings → P&L | v2.0 |
+| Price alerts | ✅ | Webhook-based notifications via Discord/Telegram | v1.3 ✅ |
+| DEX data (Jupiter) | ✅ | Solana DEX prices via Jupiter API | v1.3 ✅ |
+| Backtesting engine | ✅ | Signal accuracy backtesting with weight optimization | v1.3 ✅ |
+| Plugin marketplace publish | ✅ | npm published (`openclaw-crypto-radar@1.3.0`), tarball ready | v1.3 ✅ |
+
+---
+
+## 5. Tool Reference
+
+### 5.1 `crypto_radar_scan`
+
+Full market scan. Fetches prices, indicators, news, on-chain metrics (if enabled), and generates signals.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `filter` | string[] | — | Token symbols to filter (e.g. `["SOL", "BTC"]`) |
+| `chain` | string | — | Chain filter: `solana`, `polygon`, `bnb`, etc. |
+| `sort_by` | string | `momentum` | Sort: `alpha`, `change`, `volume`, `momentum`, `signal` |
+| `no_tech` | boolean | `false` | Skip technical indicators |
+| `no_news` | boolean | `false` | Skip news fetching |
+| `no_log` | boolean | `false` | Skip CSV logging |
+
+**Returns:** JSON with `tickers[]` (enriched market data), `technicals{}` (indicators by symbol), `news[]` (matched articles), `signals[]` (composite scores), `onchain{}` (DeFiLlama metrics), `run{}` (metadata).
+
+### 5.2 `crypto_radar_signals`
+
+Quick signal snapshot. Lighter than a full scan.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `filter` | string[] | — | Token symbols to include |
+
+**Returns:** JSON with ranked `signals[]` — each has symbol, chain, price, scores, alerts.
+
+### 5.3 `crypto_radar_news`
+
+Fetch and score crypto news against tracked tokens.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `filter` | string[] | — | Token symbols to filter news for |
+
+**Returns:** JSON with `news[]` — matched articles with headline, description, source, relevance score.
+
+### 5.4 `crypto_radar_tokens`
+
+List all tracked tokens.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `chain` | string | — | Filter by chain |
+
+**Returns:** JSON with `tokens[]` — symbol, name, chain for each.
+
+### 5.5 `crypto_radar_chart`
+
+Generate SVG charts for agent visual responses. Supports line, candlestick, dashboard, and sparkline chart types.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `symbol` | string | — | Token symbol (e.g. SOL, BTC) |
+| `type` | string | `sparkline` | Chart type: `sparkline`, `ma`, `svg`, `dashboard`, `candlestick` |
+| `period` | string | `1h` | Kline interval: `15m`, `1h`, `4h`, `1d` |
+| `lookback` | number | `100` | Number of candles to display |
+| `width` | number | `600` | SVG width in pixels |
+
+**Returns:** SVG markup string with responsive viewBox, CSS gradients, tooltips, and crosshair effects.
+
+### 5.6 `crypto_radar_daemon`
+
+Manage the warm HTTP daemon for sub-50ms tool calls.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `action` | string | `status` | Action: `start`, `stop`, `status` |
+| `port` | number | `9877` | HTTP port for the daemon |
+| `refresh_sec` | number | `300` | Cache refresh interval in seconds |
+
+**Returns:** JSON with daemon status, cache state, and uptime.
+
+### 5.7 `crypto_radar_onchain`
+
+On-chain metrics from DeFiLlama: protocol TVL, chain TVL, fees.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `filter` | string[] | — | Token symbols to filter |
+
+**Returns:** JSON with onchain metrics — protocol TVL, chain TVL, fees (1d/7d/30d), and on-chain prices per token.
+
+### 5.8 `crypto_radar_ws`
+
+WebSocket stream management for real-time prices.
+
+**Parameters:**
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `action` | string | `status` | Action: `start`, `stop`, `status` |
+
+**Returns:** JSON with WebSocket connection status, active streams, and uptime.
+
+---
+
+## 6. Data Flow
+
+### 6.1 Scan Pipeline
+
+```
+Agent calls crypto_radar_scan()
+  → plugin/__init__.py spawns node dist/cli.js scan --format json
+    → radar.ts: runRadar()
+      → binance.ts: fetchAllTickers()          [GET ticker/24hr for 30 pairs, parallel batches of 5]
+      → indicators.ts: computeAllIndicators()  [Parallel kline fetches, compute RSI/MACD/BB/ATR/Stochastic/Ichimoku/CMF/TSI/W%R]
+      → news.ts: fetchAndMatchNews()           [11 RSS feeds, concurrency-4, headline/body/sentiment scoring]
+      → defillama.ts: fetchOnChainMetrics()    [DeFiLlama: protocol TVL, chain TVL, fees 1d/7d/30d]
+      → signals.ts: computeSignals()           [Weighted composite: momentum 40% + technical 40% + news 20%, on-chain 0-15% boost]
+      → output.ts: format → JSON
+  → JSON returned to agent context
+  → Agent reasons about data, responds to user
+```
+
+### 6.2 News Scoring Model
+
+| Signal | Weight | Description |
+|--------|--------|-------------|
+| Token name in headline | 1.0 | Direct mention, strongest signal |
+| Ticker in headline + crypto context | 0.7 | e.g. "SOL surges 10%" |
+| Token name in description | 0.7 | Mentioned in article body |
+| Ticker symbol in headline | 0.5 | Bare symbol match |
+| Ticker with $ prefix in description | 0.5 | e.g. "$SOL mentioned" |
+| Source tier multiplier | 0.4–1.0 | CoinTelegraph/CoinDesk/Decrypt = 1.0, NullTX = 0.4 |
+| Sentiment keyword match | +0.2 | Bullish/bearish sentiment keywords in headline |
+| Recency bonus | +0.1–0.3 | Articles <6h old get +0.3, <24h +0.1 |
+| **Filter** | | Poison headlines dropped, sub-0.5 relevance filtered |
+
+### 6.3 Signal Scoring Model
+
+| Component | Weight | Inputs |
+|-----------|--------|--------|
+| Momentum | 40% | Price change, spread, volume, book imbalance, range position |
+| Technical | 40% | RSI, MACD, BB position, volume trend, EMA50 distance, 11+ indicators |
+| News | 20% | Recent article count × relevance, sentiment keywords, recency bonus |
+| On-chain boost | 0–15% | Protocol TVL strength (DeFiLlama) added to composite score |
+
+---
+
+## 6b. Strategy Engine (Enterprise)
+
+The strategy engine runs **3 signal strategies** per token and aggregates them into a single composite signal with confidence scoring.
+
+### Strategy Weights
+
+| Strategy | Weight | Description |
+|----------|--------|-------------|
+| **Momentum** | 40% | Detects strong trending moves with volume confirmation and MACD alignment |
+| **Mean Reversion** | 20% | Identifies overextended prices likely to revert (RSI extremes, BB touch) |
+| **Trend Following** | 40% | Identifies established trends via EMA alignment (20/50/200) and volume |
+
+### How It Works
+
+1. Each strategy receives market context (ticker, technicals, news, klines)
+2. Each returns a signal: direction (`buy`/`sell`/`neutral`/`strong_buy`/`strong_sell`) + confidence (0.0–1.0) + human-readable reason
+3. Engine aggregates via weighted voting — direction wins by combined weight, composite confidence is weighted average
+4. Alerts are collected per-token (dip/pump, overbought/oversold, high volume, news coverage)
+
+### Signal Direction Mapping
+
+| Scenario | Direction Example |
+|----------|-------------------|
+| Momentum + Trend aligned, high confidence | `strong_buy` |
+| Momentum only, moderate confidence | `buy` |
+| Conflicting strategies | `neutral` |
+| Mean reversion + oversold | `buy` (counter-trend) |
+| All bearish | `sell` / `strong_sell` |
+
+---
+
+## 7. Output Schema
+
+### 7.1 CSV Log (`crypto-radar-log.csv`)
+
+```
+run_id,ts_utc,date_et,symbol,chain,lastPrice,bidPrice,bidQty,askPrice,askQty,
+spreadPct,openPrice,highPrice,lowPrice,prevClosePrice,priceChangePercent,
+weightedAvgPrice,priceChange,volume,quoteVolume,count,lastQty,vwapDistPct,
+rangePosPct,bookImbalance,volVsAvg,obv,momentum,alerts,openTime,closeTime,source
+```
+
+### 7.2 News Log (`crypto-radar-news.csv`)
+
+```
+run_id,ts_utc,symbol,headline,description,source,domain,relevance
+```
+
+### 7.3 Signal JSON (tool output)
+
+```json
+{
+  "symbol": "SOL",
+  "chain": "solana",
+  "lastPrice": 145.32,
+  "priceChangePercent": 3.45,
+  "momentumScore": 72.5,
+  "technicalScore": 65.0,
+  "newsScore": 40.0,
+  "compositeScore": 63.0,
+  "alerts": ["High volume", "News: 3 articles"],
+  "timestamp": "2026-07-02T15:30:00Z"
+}
+```
+
+---
+
+## 8. Installation
+
+### 8.1 From Source
+
+```bash
+# Clone/enter the project
+cd openclaw-crypto-radar
+
+# Install deps and build
+npm install
+npm run build
+
+# Register with OpenClaw
+ln -sf "$PWD" ~/.openclaw/plugins/crypto-radar
+
+# Verify
+openclaw plugins list | grep crypto-radar
+openclaw tools list | grep crypto_radar
+```
+
+### 8.2 Manual OpenClaw Registration
+
+```bash
+openclaw plugins install /path/to/openclaw-crypto-radar
+# Or from project root:
+openclaw plugins install .
+```
+
+### 8.3 Quick Verification
+
+```bash
+openclaw plugins list | grep crypto-radar
+openclaw tools list | grep crypto_radar
+node dist/cli.js scan --filter SOL --no-news --format json   # Quick scan test
+node dist/cli.js health                                       # System health check
+```
+
+### 8.4 Skill-based Alternative (if plugin not accepted)
+
+The project also ships as a OpenClaw skill that wraps the CLI:
+
+```bash
+openclaw plugins install ./crypto-radar-skill.md
+```
+
+---
+
+## 9. Development
+
+### 9.1 Commands
+
+```bash
+npm run build        # Compile TS → dist/
+npm run watch        # Watch mode
+npm run start        # Run CLI (default: scan)
+npm test             # Run vitest suite (332 tests)
+npm run test:watch   # Watch mode for TDD
+npm run lint         # ESLint check
+npm run lint:fix     # ESLint auto-fix
+npm run format       # Prettier check
+npm run format:fix   # Prettier auto-format
+npm run clean        # Remove dist/
+npm run daemon       # Start warm daemon
+```
+
+### 9.2 Project Structure
+
+```
+openclaw-crypto-radar/
+├── src/
+│   ├── cli.ts              # CLI entry point (Commander)
+│   ├── index.ts            # Public API exports
+│   ├── types.ts            # Type definitions
+│   ├── tokens.ts           # Token registry (32 tokens + growing)
+│   ├── binance.ts          # Binance API client
+│   ├── coingecko.ts        # CoinGecko API client (alt data source)
+│   ├── indicators.ts       # Technical indicators (RSI, MACD, BB, ATR, MFI)
+│   ├── news.ts             # RSS news fetcher + matcher
+│   ├── signals.ts          # Composite signal scoring
+│   ├── output.ts           # Formatters (CSV, JSON, MD, table, XLSX)
+│   ├── radar.ts            # Main radar engine
+│   ├── xlsx-export.ts      # Excel/Sheets export via exceljs
+│   ├── core/               # Enterprise infrastructure
+│   │   ├── config.ts       # Typed config (file + env + defaults)
+│   │   ├── errors.ts       # 6 typed error classes
+│   │   ├── cache.ts        # TTL-based in-memory cache
+│   │   ├── rate-limiter.ts # Token-bucket rate limiter
+│   │   ├── logger.ts       # Structured JSON logger (6 levels)
+│   │   └── index.ts        # Core barrel exports
+│   ├── analysis/           # Strategy signal engine
+│   │   ├── strategies.ts   # Strategy interface + types
+│   │   ├── engine.ts       # Weighted voting engine
+│   │   ├── momentum.ts     # Momentum strategy (40%)
+│   │   ├── mean-reversion.ts # Mean reversion (20%)
+│   │   └── trend-following.ts # Trend following (40%)
+│   ├── io/                 # Visual output
+│   │   └── charts.ts       # ASCII sparklines + SVG chart gen
+│   └── monitor/            # System health
+│       └── health.ts       # Health checks (API, data, system)
+├── plugin/
+│   └── __init__.py         # OpenClaw plugin (Python bridge)
+├── plugin.yaml             # Plugin metadata
+├── data/                   # Log output directory
+├── .github/workflows/      # CI pipeline
+├── SPEC.md                 # This file
+├── README.md               # User-facing docs
+├── package.json
+└── tsconfig.json
+```
+
+### 9.3 Adding a New Token
+
+Edit `src/tokens.ts`:
+
+```typescript
+'my-token': { id: 'my-token', sym: 'MYT', name: 'My Token', chain: 'solana' },
+```
+
+Rebuild: `npm run build`
+
+### 9.4 Adding a New Tool
+
+1. Add handler function in `plugin/__init__.py`
+2. Add schema dict in `plugin/__init__.py`
+3. Add to `_TOOLS` tuple
+4. Add name to `provides_tools` in `plugin.yaml`
+
+---
+
+## 10. Quality Standards
+
+- **All tools return JSON** — never raw text or unstructured output
+- **All errors caught** — no unhandled rejections in production paths
+- **All network calls have timeouts + retries** — Binance 429 handling, feed timeouts
+- **Minimal deps** — each declared dependency is actually imported; no dead dependencies
+- **CI pipeline** — tests run on every PR via GitHub Actions; merge blocked on failing checks
+- **OpenClaw conventions** — tools registered via `register(ctx)`, gated by `check_fn`, `toolset` in `plugin.yaml`
+
+---
+
+## 11. Publishing to OpenClaw Marketplace
+
+To get the plugin listed on the OpenClaw map/registry:
+
+1. **Package as tarball**: `tar -czf crypto-radar-1.0.0.tar.gz --exclude=node_modules --exclude=dist --exclude=data .`
+2. **Publish via OpenClaw**: `openclaw plugins publish ./crypto-radar-skill.md`
+3. **Or submit plugin** to the OpenClaw repo via PR to `plugins/` directory
+4. **Promote** in Nous Research Discord (`#plugins-skills-and-skins`)
+5. **User demand** drives listing rank — documented features + clean API
+
+---
+
+## 12. Changelog
+
+| Version | Date | Changes |
+|---------|------|---------|
+| 1.0.0 | 2026-07-02 | Initial release — 32 tokens, Binance prices, tech indicators, news, signals, 4 OpenClaw tools, CSV/JSON/MD output |
+| 1.1.0 | 2026-07-02 | News domain extraction fix, SOURCE_TIERS bug fix, multi-line CSV quoting, XLSX export, CoinGecko API + pipeline wiring, kline caching, dead dep cleanup, SPEC/README docs overhaul, vitest test suite (58 tests), CI pipeline, deterministic integration tests, XLSX error handling, XRP CoinGecko ID fix |
+| 1.2.0 | 2026-07-02 | Circuit breaker, parallel kline/news fetching, atomic writes, log rotation, multi-timeframe analysis (15m/1h/4h/1d), cross-timeframe strategy aggregation, OBV indicator, 7 new tokens (SUI/APT/SEI/TIA/INJ/RUNE/ATOM), config auto-discovery, coverage gate, 155 tests, pre-commit hook, full JSDoc |
+| 1.3.0 | 2026-07-03 | 5 new indicators (Stochastic, Ichimoku, Williams %R, CMF, TSI), DeFiLlama on-chain metrics + signal boost, dynamic top-50 volume scan, auto-dynamic scan (default top-30), strategy weight config overrides, SVG chart overhaul (gradients, viewBox, tooltips, crosshairs, a11y), daemon mode, eslint/prettier, backtesting engine, candlestick pattern recognition (16 patterns), chart comparison overlay, correlation engine, data retention policy, Discord/Telegram webhooks, fuzz testing suite (130 tests), HTML/PDF report, market regime detection (ADX+BB+ATR), npm publication, support/resistance detection, token search CLI, Volume Profile analysis, webhook notifications, .env.example, .npmignore, package.json SEO, standardized data dir, 332 tests |
+
+---
+
+## 13. Future Research Areas
+
+- **Solana DEX + Jupiter aggregator** — on-chain price discovery for non-Binance tokens
+- **DeFiLlama integration** — TVL, fees, volume for protocol health signals
+- **CoinGecko API** — broader market data, categories, trending
+- **Machine learning signals** — pattern recognition on kline data
+- **Backtesting framework** — historical signal accuracy measurement
+- **Social sentiment** — X/Twitter, Reddit mentions for signal generation
+- **OHLCV chart generation** — SVG sparklines for OpenClaw visual responses
+
+
+---
+
+📡 daily picks: [https://194-242-56-10.sslip.io/m/gh](https://194-242-56-10.sslip.io/m/gh)
